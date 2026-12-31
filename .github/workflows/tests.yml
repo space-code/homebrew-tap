@@ -1,0 +1,33 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # Also checks out this repository as a tap and trusts it.
+      - name: Set up Homebrew
+        id: homebrew
+        uses: Homebrew/actions/setup-homebrew@main
+
+      - name: Test the formula
+        env:
+          FORMULA: ${{ steps.homebrew.outputs.tap-name }}/linkctl
+        run: |
+          brew style "$FORMULA"
+          brew audit --strict --online "$FORMULA"
+          brew fetch --os=all --arch=all "$FORMULA" # checks the files of all platforms
+          brew install "$FORMULA"
+          brew test "$FORMULA"

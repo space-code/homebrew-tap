@@ -1,0 +1,57 @@
+name: update
+
+# Moves the formula to the latest release of linkctl. To do it right after a release, use
+# "Run workflow" on the Actions page.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update
+
+jobs:
+  linkctl:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      # Also checks out this repository as a tap and trusts it.
+      - name: Set up Homebrew
+        id: homebrew
+        uses: Homebrew/actions/setup-homebrew@main
+
+      - name: Update the formula
+        id: update
+        working-directory: ${{ steps.homebrew.outputs.repository-path }}
+        run: |
+          release=$(scripts/update-linkctl.sh)
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if git diff --quiet; then changed=false; else changed=true; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      # A push with the default token does not start tests.yml, so the same checks run here.
+      - name: Test the formula
+        if: steps.update.outputs.changed == 'true'
+        env:
+          FORMULA: ${{ steps.homebrew.outputs.tap-name }}/linkctl
+        run: |
+          brew style "$FORMULA"
+          brew audit --strict --online "$FORMULA"
+          brew fetch --os=all --arch=all "$FORMULA"
+          brew install "$FORMULA"
+          brew test "$FORMULA"
+
+      - name: Push the formula
+        if: steps.update.outputs.changed == 'true'
+        working-directory: ${{ steps.homebrew.outputs.repository-path }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.update.outputs.release }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git commit -m "$RELEASE" Formula/linkctl.rb
+          git push "https://x-access-token:$GITHUB_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/main
